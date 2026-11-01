@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KPI научно-исследовательского отдела | ООО «ВМС-Груп»</title>
+    <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<header class="header">
+    <div class="header-container">
+        <div class="brand">
+            <img src="../web/logo.png" alt="" onerror="this.style.display='none'">
+            <div class="logo-text">ООО «ВМС-Груп»: KPI научно-исследовательского отдела</div>
+        </div>
+        <a class="back" href="../web/index.html">← На сайт компании</a>
+    </div>
+</header>
+
+<main class="container">
+    <section class="filters" aria-label="Фильтры">
+        <label>Год <select id="year"></select></label>
+        <label>Подразделение <select id="dept"></select></label>
+    </section>
+
+    <section class="cards" id="cards" aria-label="Ключевые показатели"></section>
+
+    <section class="charts">
+        <div class="panel wide">
+            <h2>Публикации по годам</h2>
+            <div class="chart-box"><canvas id="lineChart"></canvas></div>
+        </div>
+        <div class="panel">
+            <h2>Цитирования по подразделениям</h2>
+            <div class="chart-box"><canvas id="barChart"></canvas></div>
+        </div>
+        <div class="panel">
+            <h2>Гранты по подразделениям, млн ₽</h2>
+            <div class="chart-box"><canvas id="pieChart"></canvas></div>
+        </div>
+    </section>
+
+    <section class="panel">
+        <h2>Сотрудники</h2>
+        <p class="hint">Нажмите на заголовок столбца, чтобы отсортировать.</p>
+        <div class="table-wrap">
+            <table id="table">
+                <thead>
+                    <tr>
+                        <th data-key="name">Сотрудник</th>
+                        <th data-key="dept">Подразделение</th>
+                        <th data-key="pub" class="num">Публикации</th>
+                        <th data-key="cit" class="num">Цитирования</th>
+                        <th data-key="grants" class="num">Гранты, млн ₽</th>
+                        <th data-key="def" class="num">Защиты</th>
+                        <th data-key="pat" class="num">Патенты</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="data/data.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>
