@@ -1,5 +1,3 @@
-// Панель KPI: все показатели считаются из data/data.js
-
 const FIELDS = [
     { key: 'pub',    label: 'Публикации' },
     { key: 'cit',    label: 'Цитирования' },
@@ -13,14 +11,12 @@ const state = { year: YEARS[YEARS.length - 1], dept: 'all', sortKey: 'pub', sort
 const $ = id => document.getElementById(id);
 let lineChart, barChart, pieChart;
 
-// --- расчёты ---
 const yearIdx = () => state.year === 'all' ? YEARS.map((_, i) => i) : [YEARS.indexOf(+state.year)];
 const employees = () => EMPLOYEES.filter(e => state.dept === 'all' || e.dept === +state.dept);
 const sumEmp = (e, key, ix) => ix.reduce((s, i) => s + e[key][i], 0);
 const total = (list, key, ix) => Math.round(list.reduce((s, e) => s + sumEmp(e, key, ix), 0) * 10) / 10;
 const fmt = n => Number.isInteger(n) ? n.toLocaleString('ru-RU') : n.toFixed(1).replace('.', ',');
 
-// --- фильтры ---
 function initFilters() {
     $('year').innerHTML = '<option value="all">Все годы</option>' +
         YEARS.map(y => `<option value="${y}">${y}</option>`).join('');
@@ -31,7 +27,6 @@ function initFilters() {
     $('dept').onchange = e => { state.dept = e.target.value; render(); };
 }
 
-// --- карточки ---
 function renderCards() {
     const list = employees(), ix = yearIdx();
     $('cards').innerHTML = FIELDS.map(f => {
@@ -51,7 +46,6 @@ function renderCards() {
     }).join('');
 }
 
-// --- графики ---
 function deptTotals(key) {
     const ix = yearIdx();
     return DEPARTMENTS.map((_, d) => total(EMPLOYEES.filter(e => e.dept === d), key, ix));
@@ -89,7 +83,6 @@ function renderCharts() {
     lineChart.update(); barChart.update(); pieChart.update();
 }
 
-// --- таблица ---
 function renderTable() {
     const ix = yearIdx();
     const rows = employees().map(e => ({
@@ -123,6 +116,17 @@ function initSort() {
 
 function render() { renderCards(); renderCharts(); renderTable(); }
 
-initFilters();
-initSort();
-render();
+async function start() {
+    try {
+        const r = await fetch('/api/kpi');
+        if (r.ok) {
+            const d = await r.json();
+            YEARS = d.years; DEPARTMENTS = d.departments; EMPLOYEES = d.employees;
+        }
+    } catch (e) {}
+    state.year = YEARS[YEARS.length - 1];
+    initFilters();
+    initSort();
+    render();
+}
+start();
