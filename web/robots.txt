@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://vms-stroy.ru/sitemap.xml
