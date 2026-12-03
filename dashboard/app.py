@@ -1,23 +1,53 @@
-import json
-import sqlite3
+import csv
+import hmac
+import io
+import os
+import secrets
 from pathlib import Path
 
-from flask import Flask, abort, g, jsonify, send_from_directory
+from flask import (Flask, Response, abort, flash, g, jsonify, redirect,
+                   render_template, request, send_from_directory, session, url_for)
+from markupsafe import Markup
 
-BASE = Path(__file__).parent
-SITE = BASE.parent / "web"
-DB_PATH = BASE / "kpi.db"
+import db as store
+from charts import (BAR_YELLOW, GRAY, GREEN, MUTED_BAR, ORANGE, PALETTE, RED, YELLOW,
+                    doughnut, fmt, hbar_chart, line_chart)
+from db import FIELDS, LABELS
 
-FIELDS = {"pub": "publications", "cit": "citations", "grants": "grants",
-          "def": "defenses", "pat": "patents"}
+app = Flask(__name__)
+app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")
+app.jinja_env.filters["fmt"] = fmt
 
-app = Flask(__name__, static_folder=None)
+ICON_DIR = Path(__file__).parent / "icon"
+ICON_EXTENSIONS = ["svg", "png", "webp"]
+LOGO_NAMES = ["logo.png", "logo.svg", "logo.jpg", "logo.jpeg", "logo.webp"]
+
+STATUS = {"ok": ("Выполнено", GREEN), "risk": ("Есть риск", ORANGE),
+          "fail": ("Не выполнено", RED), "none": ("Нет плана", GRAY)}
+SORT_KEYS = ["name", "dept", "pub", "cit", "grants", "def", "pat"]
+COLUMNS = [("name", "Сотрудник"), ("dept", "Подразделение"), ("pub", "Публикации"),
+           ("cit", "Цитирования"), ("grants", "Гранты, млн ₽"), ("def", "Защиты"), ("pat", "Патенты")]
+
+
+def find_logo():
+    return next((name for name in LOGO_NAMES if (ICON_DIR / name).is_file()), None)
+
+
+def icon_tag(name):
+    if not name.isalnum():
+        return Markup("")
+    for ext in ICON_EXTENSIONS:
+        if (ICON_DIR / f"{name}.{ext}").is_file():
+            return Markup(f'<img class="icon" src="{url_for("icon_file", filename=f"{name}.{ext}")}" alt="">')
+    return Markup("")
+
+
+app.jinja_env.globals["icon"] = icon_tag
 
 
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB_PATH)
-        g.db.row_factory = sqlite3.Row
+        g.db = store.connect()
     return g.db
 
 
@@ -28,83 +58,251 @@ def close_db(_exc):
         db.close()
 
 
-def init_db():
-    db = sqlite3.connect(DB_PATH)
-    db.executescript("""
-        CREATE TABLE IF NOT EXISTS departments (
-            id   INTEGER PRIMARY KEY,
-            name TEXT NOT NULL UNIQUE
-        );
-        CREATE TABLE IF NOT EXISTS employees (
-            id            INTEGER PRIMARY KEY,
-            name          TEXT NOT NULL,
-            department_id INTEGER NOT NULL REFERENCES departments(id)
-        );
-        CREATE TABLE IF NOT EXISTS metrics (
-            employee_id  INTEGER NOT NULL REFERENCES employees(id),
-            year         INTEGER NOT NULL,
-            publications INTEGER NOT NULL DEFAULT 0,
-            citations    INTEGER NOT NULL DEFAULT 0,
-            grants       REAL    NOT NULL DEFAULT 0,
-            defenses     INTEGER NOT NULL DEFAULT 0,
-            patents      INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (employee_id, year)
-        );
-    """)
-    if db.execute("SELECT COUNT(*) FROM departments").fetchone()[0] == 0:
-        seed = json.loads((BASE / "seed.json").read_text(encoding="utf-8"))
-        for i, name in enumerate(seed["departments"], start=1):
-            db.execute("INSERT INTO departments (id, name) VALUES (?, ?)", (i, name))
-        for emp_id, e in enumerate(seed["employees"], start=1):
-            db.execute("INSERT INTO employees (id, name, department_id) VALUES (?, ?, ?)",
-                       (emp_id, e["name"], e["dept"] + 1))
-            for n, year in enumerate(seed["years"]):
-                db.execute(
-                    "INSERT INTO metrics VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (emp_id, year, e["pub"][n], e["cit"][n], e["grants"][n], e["def"][n], e["pat"][n]))
-    db.commit()
-    db.close()
+@app.context_processor
+def inject_csrf():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_hex(16)
+    return {"csrf_token": session["csrf"]}
 
 
-@app.route("/api/kpi")
-def api_kpi():
-    db = get_db()
-    years = [r["year"] for r in db.execute("SELECT DISTINCT year FROM metrics ORDER BY year")]
-    departments = db.execute("SELECT id, name FROM departments ORDER BY id").fetchall()
-    dept_index = {d["id"]: i for i, d in enumerate(departments)}
+def check_csrf():
+    token = session.get("csrf", "")
+    if not token or not hmac.compare_digest(token, request.form.get("csrf", "")):
+        abort(400)
 
-    employees = []
-    for e in db.execute("SELECT id, name, department_id FROM employees ORDER BY id"):
-        rows = {r["year"]: r for r in db.execute(
-            "SELECT * FROM metrics WHERE employee_id = ?", (e["id"],))}
-        item = {"name": e["name"], "dept": dept_index[e["department_id"]]}
-        for key, column in FIELDS.items():
-            item[key] = [rows[y][column] if y in rows else 0 for y in years]
-        employees.append(item)
 
-    return jsonify(years=years, departments=[d["name"] for d in departments],
-                   employees=employees)
+def percent(fact, plan):
+    return int(fact / plan * 100 + 0.5) if plan > 0 else None
+
+
+def status_of(pct):
+    if pct is None:
+        return "none"
+    return "ok" if pct >= 100 else "risk" if pct >= 80 else "fail"
+
+
+def parse_number(value, low, high, integer=True):
+    if isinstance(value, bool):
+        raise ValueError
+    try:
+        number = float(str(value).strip().replace(",", "."))
+        if integer and number != int(number):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError
+    if not low <= number <= high:
+        raise ValueError
+    return int(number) if integer else round(number, 1)
+
+
+def read_filters(db):
+    years = store.years_list(db)
+    depts = store.departments(db)
+    raw_year = request.args.get("year", "")
+    if raw_year == "all":
+        year = "all"
+    elif raw_year.isdigit() and int(raw_year) in years:
+        year = int(raw_year)
+    else:
+        year = years[-1] if years else "all"
+    raw_dept = request.args.get("dept", "")
+    dept_id = int(raw_dept) if raw_dept.isdigit() and int(raw_dept) in [d["id"] for d in depts] else None
+    sort = request.args.get("sort", "pub")
+    if sort not in SORT_KEYS:
+        sort = "pub"
+    return {"years": years, "depts": depts, "year": year, "dept_id": dept_id,
+            "dept_arg": "all" if dept_id is None else dept_id, "sort": sort,
+            "desc": request.args.get("dir", "desc") != "asc",
+            "selected": years if year == "all" else [year]}
+
+
+def delta_info(db, f, key, fact):
+    if f["year"] == "all":
+        return "за весь период", "none"
+    index = f["years"].index(f["year"])
+    if index == 0:
+        return "первый год наблюдений", "none"
+    prev_year = f["years"][index - 1]
+    diff = round(fact - store.fact_totals(db, [prev_year], f["dept_id"])[key], 1)
+    if diff > 0:
+        return f"+{fmt(diff)} к {prev_year}", "up"
+    if diff < 0:
+        return f"{fmt(diff)} к {prev_year}", "down"
+    return f"без изменений к {prev_year}", "flat"
+
+
+def years_word(n):
+    if 11 <= n % 100 <= 14:
+        return f"{n} лет"
+    return f"{n} " + {1: "год", 2: "года", 3: "года", 4: "года"}.get(n % 10, "лет")
 
 
 @app.route("/")
 def index():
-    return send_from_directory(BASE, "index.html")
+    db = get_db()
+    f = read_filters(db)
+    fact = store.fact_totals(db, f["selected"], f["dept_id"])
+    plan = store.plan_totals(db, f["selected"], f["dept_id"])
+
+    cards, pcts = [], []
+    for key in FIELDS:
+        pct = percent(fact[key], plan[key])
+        label, color = STATUS[status_of(pct)]
+        text, kind = delta_info(db, f, key, fact[key])
+        pcts.append(pct)
+        cards.append({"label": LABELS[key], "fact": fact[key], "plan": plan[key], "pct": pct,
+                      "status": label, "color": color, "width": min(100, pct or 0),
+                      "delta": text, "delta_kind": kind})
+
+    series = store.year_series(db, "pub", f["dept_id"])
+    line = line_chart(f["years"], [series.get(y, 0) for y in f["years"]])
+    cit = store.dept_series(db, "cit", f["selected"])
+    bars = hbar_chart([n for _, n, _ in cit], [v for _, _, v in cit],
+                      [BAR_YELLOW if f["dept_id"] in (None, i) else MUTED_BAR for i, _, _ in cit])
+    grants = store.dept_series(db, "grants", f["selected"])
+    ring = doughnut([n for _, n, _ in grants], [v for _, _, v in grants], PALETTE)
+    plan_rows = [{"label": LABELS[k], "pct": p, "color": STATUS[status_of(p)][1],
+                  "width": round(min(p or 0, 110) / 110 * 100, 1)} for k, p in zip(FIELDS, pcts)]
+    dept_name = next((d["name"] for d in f["depts"] if d["id"] == f["dept_id"]), "Все подразделения")
+    period = f"Отчётный год {f['year']}" if f["year"] != "all" else "Все годы"
+
+    def link(key):
+        if f["sort"] == key:
+            direction = "asc" if f["desc"] else "desc"
+        else:
+            direction = "asc" if key in ("name", "dept") else "desc"
+        return url_for("index", year=f["year"], dept=f["dept_arg"], sort=key, dir=direction, _anchor="employees")
+
+    columns = [{"key": k, "title": t, "url": link(k), "num": k not in ("name", "dept"),
+                "arrow": ("↓" if f["desc"] else "↑") if f["sort"] == k else ""} for k, t in COLUMNS]
+    rows = store.employee_rows(db, f["selected"], f["dept_id"], f["sort"], f["desc"])
+    for r in rows:
+        r["edit"] = url_for("index", year=f["year"], dept=f["dept_arg"], sort=f["sort"],
+                            dir="desc" if f["desc"] else "asc", edit=r["id"], _anchor="entry")
+
+    form_year = f["year"] if f["year"] != "all" else (f["years"][-1] if f["years"] else 2026)
+    employees = store.employees_list(db)
+    edit_id = request.args.get("edit", type=int)
+    if edit_id is None or not store.employee_exists(db, edit_id):
+        edit_id = employees[0]["id"] if employees else None
+    saved = store.metric_row(db, edit_id, form_year) if edit_id else None
+    nums = {key: (saved[col] if saved else 0) for key, col in FIELDS.items()}
+
+    return render_template(
+        "index.html", f=f, cards=cards, line=Markup(line), bars=Markup(bars), ring=Markup(ring),
+        plan_rows=plan_rows, columns=columns, rows=rows, employees=employees,
+        form={"employee": edit_id, "year": form_year, "nums": nums},
+        logo=find_logo(), subtitle=f"{period} · {dept_name}", line_note=f"Динамика за {years_word(len(f['years']))}",
+        grants_total=fmt(round(sum(v for _, _, v in grants), 1)))
 
 
-@app.route("/<path:filename>")
-def panel_files(filename):
-    if Path(filename).suffix not in {".css", ".js"}:
+@app.route("/icon/<path:filename>")
+def icon_file(filename):
+    if Path(filename).suffix.lower() not in {".png", ".svg", ".webp", ".jpg", ".jpeg"}:
         abort(404)
-    return send_from_directory(BASE, filename)
+    return send_from_directory(ICON_DIR, filename)
 
 
-@app.route("/web/<path:filename>")
-def site_files(filename):
-    if Path(filename).suffix not in {".html", ".css", ".js", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico"}:
-        abort(404)
-    return send_from_directory(SITE, filename)
+def back(**params):
+    return redirect(url_for("index", _anchor="entry", **params))
+
+
+@app.post("/metrics")
+def post_metrics():
+    check_csrf()
+    db = get_db()
+    form = request.form
+    try:
+        emp_id = parse_number(form.get("employee"), 1, 10 ** 9)
+        if not store.employee_exists(db, emp_id):
+            raise ValueError
+    except ValueError:
+        flash("Выберите сотрудника", "err")
+        return back()
+    try:
+        year = parse_number(form.get("year"), 2000, 2100)
+    except ValueError:
+        flash("Год: целое число от 2000 до 2100", "err")
+        return back(edit=emp_id)
+    values = {}
+    for key in FIELDS:
+        money = key == "grants"
+        try:
+            values[key] = parse_number(form.get(key), 0, 10000 if money else 100000, not money)
+        except ValueError:
+            kind = "неотрицательное число" if money else "целое неотрицательное число"
+            flash(f"Поле «{LABELS[key]}»: введите {kind}", "err")
+            return back(year=year, edit=emp_id)
+    store.save_metrics(db, emp_id, year, values)
+    flash("Сохранено. Панель обновлена.", "ok")
+    return back(year=year, edit=emp_id)
+
+
+@app.post("/employees")
+def post_employee():
+    check_csrf()
+    db = get_db()
+    name = " ".join(request.form.get("name", "").split())
+    if not 2 <= len(name) <= 100:
+        flash("Имя сотрудника: от 2 до 100 символов", "err")
+        return back()
+    try:
+        dept_id = parse_number(request.form.get("dept"), 1, 10 ** 9)
+        if not store.department_exists(db, dept_id):
+            raise ValueError
+    except ValueError:
+        flash("Выберите подразделение", "err")
+        return back()
+    if store.employee_name_taken(db, name):
+        flash("Такой сотрудник уже есть", "err")
+        return back()
+    new_id = store.add_employee(db, name, dept_id)
+    flash("Сотрудник добавлен. Теперь введите его показатели.", "ok")
+    return back(edit=new_id)
+
+
+def csv_number(value):
+    return str(int(value)) if float(value).is_integer() else str(round(value, 1)).replace(".", ",")
+
+
+def csv_text(value):
+    value = str(value)
+    return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
+
+
+@app.route("/export.csv")
+def export_csv():
+    db = get_db()
+    f = read_filters(db)
+    fact = store.fact_totals(db, f["selected"], f["dept_id"])
+    plan = store.plan_totals(db, f["selected"], f["dept_id"])
+    dept_name = next((d["name"] for d in f["depts"] if d["id"] == f["dept_id"]), "Все подразделения")
+    lines = [["Отчёт KPI научно-исследовательского отдела"],
+             ["Период", "Все годы" if f["year"] == "all" else f["year"]],
+             ["Подразделение", dept_name], [],
+             ["Показатель", "Факт", "План", "Выполнение, %", "Статус"]]
+    for key in FIELDS:
+        pct = percent(fact[key], plan[key])
+        lines.append([LABELS[key], csv_number(fact[key]), csv_number(plan[key]),
+                      "" if pct is None else pct, STATUS[status_of(pct)][0]])
+    lines += [[], ["Сотрудник", "Подразделение", "Публикации", "Цитирования", "Гранты, млн ₽", "Защиты", "Патенты"]]
+    for r in store.employee_rows(db, f["selected"], f["dept_id"], f["sort"], f["desc"]):
+        lines.append([r["name"], r["dept"], r["pub"], r["cit"], csv_number(r["grants"]), r["def"], r["pat"]])
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+    for line in lines:
+        writer.writerow([csv_text(c) if isinstance(c, str) else c for c in line])
+    name = f"kpi_{f['year']}_{'all' if f['dept_id'] is None else 'dept' + str(f['dept_id'])}.csv"
+    return Response("\ufeff" + buffer.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.route("/api/kpi")
+def api_kpi():
+    return jsonify(store.export_all(get_db()))
 
 
 if __name__ == "__main__":
-    init_db()
+    store.init_db()
     app.run(debug=True)
