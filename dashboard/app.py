@@ -3,6 +3,8 @@ import hmac
 import io
 import os
 import secrets
+import time
+from functools import wraps
 from pathlib import Path
 
 from flask import (Flask, Response, abort, flash, g, jsonify, redirect,
@@ -15,7 +17,19 @@ from charts import (BAR_YELLOW, GRAY, GREEN, MUTED_BAR, ORANGE, PALETTE, RED, YE
 from db import FIELDS, LABELS
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")
+
+
+def load_secret_key():
+    if os.environ.get("SECRET_KEY"):
+        return os.environ["SECRET_KEY"]
+    path = Path(__file__).parent / "secret.key"
+    if not path.is_file():
+        path.write_text(secrets.token_hex(32), encoding="utf-8")
+    return path.read_text(encoding="utf-8").strip()
+
+
+app.secret_key = load_secret_key()
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 app.jinja_env.filters["fmt"] = fmt
 
 ICON_DIR = Path(__file__).parent / "icon"
@@ -58,11 +72,50 @@ def close_db(_exc):
         db.close()
 
 
+@app.before_request
+def load_user():
+    g.user = None
+    if request.endpoint in ("static", "icon_file") or "uid" not in session:
+        return
+    g.user = store.user_by_id(get_db(), session["uid"])
+    if g.user is None:
+        session.pop("uid", None)
+
+
 @app.context_processor
 def inject_csrf():
     if "csrf" not in session:
         session["csrf"] = secrets.token_hex(16)
-    return {"csrf_token": session["csrf"]}
+    user = g.get("user")
+    return {"csrf_token": session["csrf"], "user": user,
+            "is_admin": user is not None and user["role"] == "admin"}
+
+
+def admin_required(view):
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if g.user is None or g.user["role"] != "admin":
+            flash("Войдите как администратор, чтобы изменять данные", "err")
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+    return wrapper
+
+
+FAILS = {}
+MAX_FAILS, LOCK_SECONDS = 5, 60
+
+
+def lock_left(ip):
+    until = FAILS.get(ip, (0, 0))[1]
+    return int(until - time.time()) + 1 if until > time.time() else 0
+
+
+def register_fail(ip):
+    count, until = FAILS.get(ip, (0, 0))
+    if until and until <= time.time():
+        count = 0
+    count += 1
+    FAILS[ip] = (count, time.time() + LOCK_SECONDS if count >= MAX_FAILS else 0)
 
 
 def check_csrf():
@@ -207,7 +260,41 @@ def back(**params):
     return redirect(url_for("index", _anchor="entry", **params))
 
 
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if g.user is not None:
+        return redirect(url_for("index"))
+    if request.method == "GET":
+        return render_template("login.html", login="", logo=find_logo())
+    check_csrf()
+    ip = request.remote_addr or "?"
+    wait = lock_left(ip)
+    if wait:
+        flash(f"Слишком много попыток. Подождите {wait} с и повторите", "err")
+        return render_template("login.html", login="", logo=find_logo()), 429
+    login_name = request.form.get("login", "").strip()[:100]
+    user = store.user_by_login(get_db(), login_name)
+    if store.check_password(user, request.form.get("password", "")[:200]):
+        FAILS.pop(ip, None)
+        session.clear()
+        session["uid"] = user["id"]
+        flash("Вы вошли как администратор", "ok")
+        return redirect(url_for("index"))
+    register_fail(ip)
+    flash("Неверный логин или пароль", "err")
+    return render_template("login.html", login=login_name, logo=find_logo()), 401
+
+
+@app.post("/logout")
+def logout():
+    check_csrf()
+    session.clear()
+    flash("Вы вышли из системы", "ok")
+    return redirect(url_for("index"))
+
+
 @app.post("/metrics")
+@admin_required
 def post_metrics():
     check_csrf()
     db = get_db()
@@ -239,6 +326,7 @@ def post_metrics():
 
 
 @app.post("/employees")
+@admin_required
 def post_employee():
     check_csrf()
     db = get_db()
@@ -259,6 +347,36 @@ def post_employee():
     new_id = store.add_employee(db, name, dept_id)
     flash("Сотрудник добавлен. Теперь введите его показатели.", "ok")
     return back(edit=new_id)
+
+
+def employee_or_none(db, emp_id):
+    return store.employee_by_id(db, emp_id) if 0 < emp_id <= 10 ** 9 else None
+
+
+@app.get("/employees/<int:emp_id>/delete")
+@admin_required
+def confirm_delete(emp_id):
+    db = get_db()
+    emp = employee_or_none(db, emp_id)
+    if emp is None:
+        flash("Сотрудник не найден", "err")
+        return redirect(url_for("index"))
+    return render_template("confirm_delete.html", emp=emp, years=store.metric_years_count(db, emp_id),
+                           logo=find_logo())
+
+
+@app.post("/employees/<int:emp_id>/delete")
+@admin_required
+def delete_employee(emp_id):
+    check_csrf()
+    db = get_db()
+    emp = employee_or_none(db, emp_id)
+    if emp is None:
+        flash("Сотрудник не найден", "err")
+        return redirect(url_for("index"))
+    store.delete_employee(db, emp_id)
+    flash(f"Сотрудник «{emp['name']}» удалён вместе с его показателями", "ok")
+    return redirect(url_for("index"))
 
 
 def csv_number(value):

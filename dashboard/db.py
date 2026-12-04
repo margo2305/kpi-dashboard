@@ -1,6 +1,9 @@
 import json
+import os
 import sqlite3
 from pathlib import Path
+
+from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE = Path(__file__).parent
 DB_PATH = BASE / "kpi.db"
@@ -40,7 +43,16 @@ CREATE TABLE IF NOT EXISTS targets (
     patents       INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (department_id, year)
 );
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY,
+    login         TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'admin'
+);
 """
+
+# хеш-заглушка: проверяется, когда логина нет в базе, чтобы время ответа не выдавало, есть ли такой логин
+DUMMY_HASH = generate_password_hash("заглушка")
 
 
 def connect():
@@ -67,8 +79,24 @@ def init_db():
             for n, year in enumerate(seed["years"]):
                 db.execute("INSERT INTO targets VALUES (?, ?, ?, ?, ?, ?, ?)",
                            (d, year, plan["pub"][n], plan["cit"][n], plan["grants"][n], plan["def"][n], plan["pat"][n]))
+    if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+        db.execute("INSERT INTO users (login, password_hash, role) VALUES (?, ?, 'admin')",
+                   (os.environ.get("ADMIN_LOGIN", "admin"),
+                    generate_password_hash(os.environ.get("ADMIN_PASSWORD", "admin123"))))
     db.commit()
     db.close()
+
+
+def user_by_login(db, login):
+    return db.execute("SELECT * FROM users WHERE login = ?", (login,)).fetchone()
+
+
+def user_by_id(db, user_id):
+    return db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+
+def check_password(user, password):
+    return check_password_hash(user["password_hash"] if user else DUMMY_HASH, password) and user is not None
 
 
 def years_list(db):
@@ -162,6 +190,21 @@ def department_exists(db, dept_id):
 
 def employee_name_taken(db, name):
     return db.execute("SELECT 1 FROM employees WHERE name = ?", (name,)).fetchone() is not None
+
+
+def employee_by_id(db, emp_id):
+    return db.execute("SELECT id, name FROM employees WHERE id = ?", (emp_id,)).fetchone()
+
+
+def metric_years_count(db, emp_id):
+    return db.execute("SELECT COUNT(*) FROM metrics WHERE employee_id = ?", (emp_id,)).fetchone()[0]
+
+
+def delete_employee(db, emp_id):
+    """Удаляет сотрудника и его показатели одной транзакцией."""
+    db.execute("DELETE FROM metrics WHERE employee_id = ?", (emp_id,))
+    db.execute("DELETE FROM employees WHERE id = ?", (emp_id,))
+    db.commit()
 
 
 def add_employee(db, name, dept_id):

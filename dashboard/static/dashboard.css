@@ -109,7 +109,6 @@ tbody tr:hover { background: #fcfbf8; }
     .filters label, .filters select { min-width: 100%; }
 }
 
-/* ===== График цитирований (горизонтальные столбцы) ===== */
 .stretch { display: flex; flex-direction: column; }
 .stretch .chart-box { flex: 1; display: flex; margin-top: 8px; }
 .hbars { list-style: none; flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 14px; }
@@ -123,7 +122,6 @@ tbody tr:hover { background: #fcfbf8; }
 .hbars:has(.hrow:hover) .hrow:not(:hover) { opacity: .4; }
 .hrow:hover .hbar { filter: brightness(.94) saturate(1.1); }
 
-/* ===== Динамика: появление графиков при загрузке и реакция на наведение (только CSS) ===== */
 @keyframes grow { from { width: 0; } }
 @keyframes val-in { from { left: 10px; opacity: 0; } }
 @keyframes draw-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
@@ -163,3 +161,26 @@ tbody tr:hover { background: #fcfbf8; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.header-user { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.header-user form { display: flex; }
+.who { color: #9aa3b2; font-size: 13px; }
+.header-btn { height: 34px; padding: 0 14px; font-size: 13px; background: transparent; color: #fff; border-color: #3b4560; }
+.header-btn:hover { background: #1b2540; filter: none; }
+
+.login-page { max-width: 440px; padding-top: 48px; }
+.login-card { display: flex; flex-direction: column; gap: 14px; }
+.login-card .btn { align-self: flex-start; }
+.login-card .back { color: var(--muted); font-size: 13px; }
+.login-card .back:hover { color: var(--ink); }
+.locked { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+
+.actions { display: inline-flex; align-items: center; gap: 16px; }
+.edit.del:hover { color: var(--red); }
+.btn.danger { background: var(--red); color: #fff; }
+.btn.danger .icon { filter: invert(1); }
+.confirm-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.confirm-actions .btn { align-self: auto; text-decoration: none; }
+
+.add-form .btn { transition: opacity .2s, filter .2s, transform .1s; }
+.add-form:has(input[name="name"]:invalid) .btn { opacity: .4; filter: grayscale(.6); cursor: not-allowed; pointer-events: none; }

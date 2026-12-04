@@ -17,6 +17,17 @@
             <div class="title">KPI научно-исследовательского отдела</div>
             <div class="subtitle">{{ subtitle }}</div>
         </div>
+        <div class="header-user">
+            {% if user %}
+            <span class="who">{{ user.login }}</span>
+            <form method="post" action="{{ url_for('logout') }}">
+                <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                <button type="submit" class="btn header-btn">Выйти</button>
+            </form>
+            {% else %}
+            <a class="btn header-btn" href="{{ url_for('login') }}">Войти</a>
+            {% endif %}
+        </div>
     </div>
 </header>
 
@@ -109,7 +120,7 @@
                         {% for c in columns %}
                         <th class="{{ 'num' if c.num }} {{ 'sorted' if c.key == f.sort }}"><a href="{{ c.url }}">{{ c.title }} {{ c.arrow }}</a></th>
                         {% endfor %}
-                        <th></th>
+                        {% if is_admin %}<th></th>{% endif %}
                     </tr>
                 </thead>
                 <tbody>
@@ -122,7 +133,7 @@
                         <td class="num">{{ r.grants|fmt }}</td>
                         <td class="num">{{ r.def|fmt }}</td>
                         <td class="num">{{ r.pat|fmt }}</td>
-                        <td class="num"><a class="edit" href="{{ r.edit }}">{{ icon('pencil') }}Изменить</a></td>
+                        {% if is_admin %}<td class="num"><span class="actions"><a class="edit" href="{{ r.edit }}">{{ icon('pencil') }}Изменить</a><a class="edit del" href="{{ url_for('confirm_delete', emp_id=r.id) }}">{{ icon('trash') }}Удалить</a></span></td>{% endif %}
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -130,6 +141,13 @@
         </div>
     </section>
 
+    {% if not is_admin %}
+    <section class="panel locked" id="entry">
+        <h2>Ввод и редактирование данных</h2>
+        <p class="note">Добавлять сотрудников и менять показатели может только администратор.</p>
+        <a class="btn yellow" href="{{ url_for('login') }}">Войти</a>
+    </section>
+    {% else %}
     <section class="grid entry" id="entry">
         <form class="panel" method="post" action="{{ url_for('post_metrics') }}">
             <h2>Показатели сотрудника за год</h2>
@@ -152,10 +170,10 @@
             </div>
             <button type="submit" class="btn dark">{{ icon('save') }}Сохранить</button>
         </form>
-        <form class="panel" method="post" action="{{ url_for('post_employee') }}">
+        <form class="add-form panel" method="post" action="{{ url_for('post_employee') }}">
             <h2>Новый сотрудник</h2>
             <input type="hidden" name="csrf" value="{{ csrf_token }}">
-            <label>ФИО <input type="text" name="name" placeholder="Фамилия И. О." minlength="2" maxlength="100" required></label>
+            <label>ФИО <input type="text" name="name" placeholder="Фамилия И. О." minlength="2" maxlength="100" pattern=".*\S.*" required></label>
             <label>Подразделение
                 <select name="dept">
                     {% for d in f.depts %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
@@ -164,6 +182,7 @@
             <button type="submit" class="btn yellow">{{ icon('plus') }}Добавить</button>
         </form>
     </section>
+    {% endif %}
 </main>
 </body>
 </html>
