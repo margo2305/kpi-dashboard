@@ -10,15 +10,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
 </head>
 <body>
-<header class="header">
-    <div class="header-inner">
-        {% if logo %}<img class="logo" src="{{ url_for('icon_file', filename=logo) }}" alt="">{% endif %}
-        <div>
-            <div class="title">KPI научно-исследовательского отдела</div>
-            <div class="subtitle">Удаление сотрудника</div>
-        </div>
-    </div>
-</header>
+{% set subtitle = 'Удаление сотрудника' %}{% set show_user = false %}{% set page = '' %}
+{% include "_header.html" %}
 
 <main class="container login-page">
     <form class="panel login-card" method="post" action="{{ url_for('delete_employee', emp_id=emp.id) }}">
@@ -28,7 +21,7 @@
         <input type="hidden" name="csrf" value="{{ csrf_token }}">
         <div class="confirm-actions">
             <button type="submit" class="btn danger">{{ icon('trash') }}Да, удалить</button>
-            <a class="btn outline" href="{{ url_for('index') }}">Отмена</a>
+            <a class="btn outline" href="{{ url_for('dashboard') }}">Отмена</a>
         </div>
     </form>
 </main>

@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KPI научно-исследовательского отдела</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+</head>
+<body>
+{% set page = 'dashboard' %}{% set show_user = true %}
+{% include "_header.html" %}
+
+<main class="container">
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="flash {{ category }}" role="status">{{ message }}</div>
+    {% endfor %}
+
+    <form class="panel filters" method="get" action="{{ url_for('dashboard') }}">
+        <input type="hidden" name="sort" value="{{ f.sort }}">
+        <input type="hidden" name="dir" value="{{ 'desc' if f.desc else 'asc' }}">
+        <label>Год
+            <select name="year">
+                <option value="all" {{ 'selected' if f.year == 'all' }}>Все годы</option>
+                {% for y in f.years %}<option value="{{ y }}" {{ 'selected' if f.year == y }}>{{ y }}</option>{% endfor %}
+            </select>
+        </label>
+        <label>Подразделение
+            <select name="dept">
+                <option value="all" {{ 'selected' if f.dept_id is none }}>Все подразделения</option>
+                {% for d in f.depts %}<option value="{{ d.id }}" {{ 'selected' if f.dept_id == d.id }}>{{ d.name }}</option>{% endfor %}
+            </select>
+        </label>
+        <button type="submit" class="btn primary">Показать</button>
+    </form>
+
+    <section class="cards" aria-label="Ключевые показатели">
+        {% for c in cards %}
+        <div class="panel card">
+            <div class="card-label">{{ c.label }}</div>
+            <div class="card-value">{{ c.fact|fmt }}</div>
+            <div class="delta {{ c.delta_kind }}">{% if c.delta_kind in ('up', 'down', 'flat') %}{{ icon(c.delta_kind) }}{% endif %}{{ c.delta }}</div>
+            <div class="plan-row">
+                <span>{% if c.pct is none %}План не задан{% else %}План {{ c.plan|fmt }}{% endif %}</span>
+                {% if c.pct is not none %}<b style="color: {{ c.color }}">{{ c.pct }}%</b>{% endif %}
+            </div>
+            <div class="progress"><span style="width: {{ c.width }}%; background: {{ c.color }}"></span></div>
+            <div class="status" style="color: {{ c.color }}">{{ c.status }}</div>
+        </div>
+        {% endfor %}
+    </section>
+
+    <section class="grid two-one">
+        <div class="panel">
+            <h2>Публикации по годам</h2>
+            <p class="note">{{ line_note }}</p>
+            <div class="chart-box">{{ line }}</div>
+        </div>
+        <div class="panel">
+            <h2>Гранты по подразделениям</h2>
+            <p class="note">Всего {{ grants_total }} млн ₽</p>
+            <div class="chart-box">{{ ring }}</div>
+        </div>
+    </section>
+
+    <section class="grid halves">
+        <div class="panel stretch">
+            <h2>Цитирования по подразделениям</h2>
+            <div class="chart-box">{{ bars }}</div>
+        </div>
+        <div class="panel">
+            <h2>Выполнение плана, %</h2>
+            <p class="note">≥100% — выполнено · 80–99% — есть риск · &lt;80% — не выполнено</p>
+            <div class="plan-list">
+                {% for r in plan_rows %}
+                <div class="prow">
+                    <div class="prow-head">
+                        <span>{{ r.label }}</span>
+                        <b style="color: {{ r.color }}">{% if r.pct is none %}—{% else %}{{ r.pct }}%{% endif %}</b>
+                    </div>
+                    <div class="track"><span class="fill" style="width: {{ r.width }}%; background: {{ r.color }}"></span><span class="mark"></span></div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+
+    <section class="panel" id="employees">
+        <div class="panel-head">
+            <div>
+                <h2>Сотрудники</h2>
+                <p class="note">Нажмите на заголовок столбца, чтобы отсортировать. В отчёт попадают выбранные год и подразделение.</p>
+            </div>
+            <a class="btn outline" href="{{ url_for('export_csv', year=f.year, dept=f.dept_arg, sort=f.sort, dir='desc' if f.desc else 'asc') }}">{{ icon('download') }}Скачать отчёт (CSV)</a>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        {% for c in columns %}
+                        <th class="{{ 'num' if c.num }} {{ 'sorted' if c.key == f.sort }}"><a href="{{ c.url }}">{{ c.title }} {{ c.arrow }}</a></th>
+                        {% endfor %}
+                        {% if is_admin %}<th></th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in rows %}
+                    <tr>
+                        <td class="strong">{{ r.name }}</td>
+                        <td class="muted">{{ r.dept }}</td>
+                        <td class="num">{{ r.pub|fmt }}</td>
+                        <td class="num">{{ r.cit|fmt }}</td>
+                        <td class="num">{{ r.grants|fmt }}</td>
+                        <td class="num">{{ r.def|fmt }}</td>
+                        <td class="num">{{ r.pat|fmt }}</td>
+                        {% if is_admin %}<td class="num"><span class="actions"><a class="edit" href="{{ r.edit }}">{{ icon('pencil') }}Изменить</a><a class="edit del" href="{{ url_for('confirm_delete', emp_id=r.id) }}">{{ icon('trash') }}Удалить</a></span></td>{% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    {% if not is_admin %}
+    <section class="panel locked" id="entry">
+        <h2>Ввод и редактирование данных</h2>
+        <p class="note">Добавлять сотрудников и менять показатели может только администратор.</p>
+        <a class="btn primary" href="{{ url_for('login') }}">Войти</a>
+    </section>
+    {% else %}
+    <section class="grid entry" id="entry">
+        <form class="panel" method="post" action="{{ url_for('post_metrics') }}">
+            <h2>Показатели сотрудника за год</h2>
+            <p class="note">Если за этот год данные уже есть, они будут обновлены. Кнопка «Изменить» в таблице подставляет текущие значения.</p>
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <div class="row">
+                <label>Сотрудник
+                    <select name="employee">
+                        {% for e in employees %}<option value="{{ e.id }}" {{ 'selected' if e.id == form.employee }}>{{ e.name }}</option>{% endfor %}
+                    </select>
+                </label>
+                <label>Год <input type="number" name="year" value="{{ form.year }}" min="2000" max="2100" step="1" required></label>
+            </div>
+            <div class="nums">
+                <label>Публикации <input type="number" name="pub" value="{{ form.nums.pub }}" min="0" step="1" required></label>
+                <label>Цитирования <input type="number" name="cit" value="{{ form.nums.cit }}" min="0" step="1" required></label>
+                <label>Гранты, млн ₽ <input type="number" name="grants" value="{{ form.nums.grants }}" min="0" step="0.1" required></label>
+                <label>Защиты <input type="number" name="def" value="{{ form.nums.def }}" min="0" step="1" required></label>
+                <label>Патенты <input type="number" name="pat" value="{{ form.nums.pat }}" min="0" step="1" required></label>
+            </div>
+            <button type="submit" class="btn dark">{{ icon('save') }}Сохранить</button>
+        </form>
+        <form class="add-form panel" method="post" action="{{ url_for('post_employee') }}">
+            <h2>Новый сотрудник</h2>
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <label>ФИО <input type="text" name="name" placeholder="Фамилия И. О." minlength="2" maxlength="100" pattern=".*\S.*" required></label>
+            <label>Подразделение
+                <select name="dept">
+                    {% for d in f.depts %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
+                </select>
+            </label>
+            <button type="submit" class="btn primary">{{ icon('plus') }}Добавить</button>
+        </form>
+        <div class="panel" id="plan">
+            <h2>План подразделения за год</h2>
+            <p class="note">По этому плану считается процент выполнения на карточках. Если план за этот год уже есть, он будет обновлён. Кнопка «Изменить» в таблице ниже подставляет текущий план.</p>
+            <form method="post" action="{{ url_for('post_targets') }}">
+                <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                <div class="row">
+                    <label>Подразделение
+                        <select name="dept">
+                            {% for d in f.depts %}<option value="{{ d.id }}" {{ 'selected' if d.id == plan_form.dept }}>{{ d.name }}</option>{% endfor %}
+                        </select>
+                    </label>
+                    <label>Год <input type="number" name="year" value="{{ plan_form.year }}" min="2000" max="2100" step="1" required></label>
+                </div>
+                <div class="nums">
+                    <label>Публикации <input type="number" name="pub" value="{{ plan_form.nums.pub }}" min="0" step="1" required></label>
+                    <label>Цитирования <input type="number" name="cit" value="{{ plan_form.nums.cit }}" min="0" step="1" required></label>
+                    <label>Гранты, млн ₽ <input type="number" name="grants" value="{{ plan_form.nums.grants }}" min="0" step="0.1" required></label>
+                    <label>Защиты <input type="number" name="def" value="{{ plan_form.nums.def }}" min="0" step="1" required></label>
+                    <label>Патенты <input type="number" name="pat" value="{{ plan_form.nums.pat }}" min="0" step="1" required></label>
+                </div>
+                <button type="submit" class="btn dark">{{ icon('save') }}Сохранить план</button>
+            </form>
+
+            <h3 class="plan-title">План на {{ plan_form.year }} год</h3>
+            <div class="table-wrap">
+                <table class="plan-table">
+                    <thead>
+                        <tr>
+                            <th>Подразделение</th><th class="num">Публикации</th><th class="num">Цитирования</th>
+                            <th class="num">Гранты, млн ₽</th><th class="num">Защиты</th><th class="num">Патенты</th><th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in plan_table %}
+                        <tr>
+                            <td class="strong">{{ p.name }}</td>
+                            {% if p.has_plan %}
+                            <td class="num">{{ p.pub|fmt }}</td><td class="num">{{ p.cit|fmt }}</td><td class="num">{{ p.grants|fmt }}</td>
+                            <td class="num">{{ p.def|fmt }}</td><td class="num">{{ p.pat|fmt }}</td>
+                            {% else %}
+                            <td class="num muted" colspan="5">план не задан</td>
+                            {% endif %}
+                            <td class="num"><a class="edit" href="{{ p.edit }}">{{ icon('pencil') }}Изменить</a></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+</main>
+</body>
+</html>

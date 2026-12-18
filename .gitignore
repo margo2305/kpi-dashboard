@@ -1,4 +1,2 @@
 dashboard/kpi.db
-dashboard/secret.key
-pycache/
-*.pyc
+__pycache__/

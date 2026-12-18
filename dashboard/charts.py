@@ -1,9 +1,13 @@
 import math
 from html import escape
 
-YELLOW, DARK, RED, GREEN, ORANGE, GRAY, MUTED_BAR = "#FFD600", "#222222", "#E53935", "#2e7d32", "#FB8C00", "#9e9e9e", "#b0b7c3"
-BAR_YELLOW = "#FBCF28"
-PALETTE = [YELLOW, DARK, RED, GRAY]
+# Фирменная палитра МФЮА (брендбук 2024): синий #0F4C81, зелёный #27AF2B, светло-голубой #D1E4F2.
+# Оттенки синего 75% / 50% / 25% взяты из раздела «Насыщенность» брендбука.
+BLUE, BRAND_GREEN, LIGHT_BLUE = "#0F4C81", "#27AF2B", "#D1E4F2"
+BLUE_75, BLUE_50 = "#4B79A1", "#87A6C0"
+DARK, RED, GREEN, ORANGE, GRAY, MUTED_BAR = "#111111", "#E53935", "#2e7d32", "#FB8C00", "#9e9e9e", BLUE_50
+BAR_BLUE = BLUE
+PALETTE = [BLUE, BRAND_GREEN, BLUE_50, DARK]
 
 
 def fmt(value):
@@ -36,9 +40,9 @@ def line_chart(labels, values, width=640, height=260):
         parts.append(f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end" font-size="12" fill="#777">'
                      f'{fmt(top_value * i / 4)}</text>')
     points = " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys))
-    parts.append(f'<polyline class="draw" pathLength="1" points="{points}" fill="none" stroke="{DARK}" stroke-width="2"/>')
+    parts.append(f'<polyline class="draw" pathLength="1" points="{points}" fill="none" stroke="{BLUE}" stroke-width="2.5"/>')
     for i, (x, y, label, value) in enumerate(zip(xs, ys, labels, values)):
-        parts.append(f'<circle class="dot-pt" style="--i:{i}" cx="{x:.1f}" cy="{y:.1f}" r="6" fill="{YELLOW}" stroke="{DARK}" stroke-width="2">'
+        parts.append(f'<circle class="dot-pt" style="--i:{i}" cx="{x:.1f}" cy="{y:.1f}" r="6" fill="{BRAND_GREEN}" stroke="{BLUE}" stroke-width="2">'
                      f'<title>{escape(str(label))}: {fmt(value)}</title></circle>')
         parts.append(f'<text x="{x:.1f}" y="{height - 10}" text-anchor="middle" font-size="12" fill="#555">'
                      f'{escape(str(label))}</text>')
@@ -47,8 +51,6 @@ def line_chart(labels, values, width=640, height=260):
 
 
 def hbar_chart(labels, values, colors, max_value=None, suffix=""):
-    """Горизонтальные столбцы: подпись справа выровнена и переносится по словам,
-    длина столбца пропорциональна максимуму, число стоит сразу за столбцом."""
     top_value = max_value or max(list(values) + [1])
     rows = []
     for i, (label, value, color) in enumerate(zip(labels, values, colors)):

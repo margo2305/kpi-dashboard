@@ -51,7 +51,6 @@ CREATE TABLE IF NOT EXISTS users (
 );
 """
 
-# хеш-заглушка: проверяется, когда логина нет в базе, чтобы время ответа не выдавало, есть ли такой логин
 DUMMY_HASH = generate_password_hash("заглушка")
 
 
@@ -201,7 +200,6 @@ def metric_years_count(db, emp_id):
 
 
 def delete_employee(db, emp_id):
-    """Удаляет сотрудника и его показатели одной транзакцией."""
     db.execute("DELETE FROM metrics WHERE employee_id = ?", (emp_id,))
     db.execute("DELETE FROM employees WHERE id = ?", (emp_id,))
     db.commit()
@@ -221,6 +219,34 @@ def save_metrics(db, emp_id, year, values):
         "citations = excluded.citations, grants = excluded.grants, "
         "defenses = excluded.defenses, patents = excluded.patents",
         (emp_id, year, values["pub"], values["cit"], values["grants"], values["def"], values["pat"]))
+    db.commit()
+
+
+def plan_row(db, dept_id, year):
+    return db.execute("SELECT * FROM targets WHERE department_id = ? AND year = ?", (dept_id, year)).fetchone()
+
+
+def plans_for_year(db, year):
+    rows = []
+    sql = ("SELECT d.id AS id, d.name AS name, t.publications AS publications, t.citations AS citations, "
+           "t.grants AS grants, t.defenses AS defenses, t.patents AS patents "
+           "FROM departments d LEFT JOIN targets t ON t.department_id = d.id AND t.year = ? ORDER BY d.id")
+    for r in db.execute(sql, (year,)):
+        item = {"id": r["id"], "name": r["name"], "has_plan": r["publications"] is not None}
+        for key, col in FIELDS.items():
+            item[key] = r[col] if r[col] is not None else 0
+        rows.append(item)
+    return rows
+
+
+def save_plan(db, dept_id, year, values):
+    db.execute(
+        "INSERT INTO targets (department_id, year, publications, citations, grants, defenses, patents) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(department_id, year) DO UPDATE SET publications = excluded.publications, "
+        "citations = excluded.citations, grants = excluded.grants, "
+        "defenses = excluded.defenses, patents = excluded.patents",
+        (dept_id, year, values["pub"], values["cit"], values["grants"], values["def"], values["pat"]))
     db.commit()
 
 

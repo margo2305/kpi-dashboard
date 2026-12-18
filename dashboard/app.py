@@ -12,7 +12,7 @@ from flask import (Flask, Response, abort, flash, g, jsonify, redirect,
 from markupsafe import Markup
 
 import db as store
-from charts import (BAR_YELLOW, GRAY, GREEN, MUTED_BAR, ORANGE, PALETTE, RED, YELLOW,
+from charts import (BAR_BLUE, GRAY, GREEN, MUTED_BAR, ORANGE, PALETTE, RED,
                     doughnut, fmt, hbar_chart, line_chart)
 from db import FIELDS, LABELS
 
@@ -120,7 +120,7 @@ def register_fail(ip):
 
 def check_csrf():
     token = session.get("csrf", "")
-    if not token or not hmac.compare_digest(token, request.form.get("csrf", "")):
+    if not token or not hmac.compare_digest(token.encode(), request.form.get("csrf", "").encode()):
         abort(400)
 
 
@@ -191,7 +191,12 @@ def years_word(n):
 
 
 @app.route("/")
-def index():
+def root():
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/dashboard")
+def dashboard():
     db = get_db()
     f = read_filters(db)
     fact = store.fact_totals(db, f["selected"], f["dept_id"])
@@ -211,7 +216,7 @@ def index():
     line = line_chart(f["years"], [series.get(y, 0) for y in f["years"]])
     cit = store.dept_series(db, "cit", f["selected"])
     bars = hbar_chart([n for _, n, _ in cit], [v for _, _, v in cit],
-                      [BAR_YELLOW if f["dept_id"] in (None, i) else MUTED_BAR for i, _, _ in cit])
+                      [BAR_BLUE if f["dept_id"] in (None, i) else MUTED_BAR for i, _, _ in cit])
     grants = store.dept_series(db, "grants", f["selected"])
     ring = doughnut([n for _, n, _ in grants], [v for _, _, v in grants], PALETTE)
     plan_rows = [{"label": LABELS[k], "pct": p, "color": STATUS[status_of(p)][1],
@@ -224,27 +229,38 @@ def index():
             direction = "asc" if f["desc"] else "desc"
         else:
             direction = "asc" if key in ("name", "dept") else "desc"
-        return url_for("index", year=f["year"], dept=f["dept_arg"], sort=key, dir=direction, _anchor="employees")
+        return url_for("dashboard", year=f["year"], dept=f["dept_arg"], sort=key, dir=direction, _anchor="employees")
 
     columns = [{"key": k, "title": t, "url": link(k), "num": k not in ("name", "dept"),
                 "arrow": ("↓" if f["desc"] else "↑") if f["sort"] == k else ""} for k, t in COLUMNS]
     rows = store.employee_rows(db, f["selected"], f["dept_id"], f["sort"], f["desc"])
     for r in rows:
-        r["edit"] = url_for("index", year=f["year"], dept=f["dept_arg"], sort=f["sort"],
+        r["edit"] = url_for("dashboard", year=f["year"], dept=f["dept_arg"], sort=f["sort"],
                             dir="desc" if f["desc"] else "asc", edit=r["id"], _anchor="entry")
 
     form_year = f["year"] if f["year"] != "all" else (f["years"][-1] if f["years"] else 2026)
     employees = store.employees_list(db)
     edit_id = request.args.get("edit", type=int)
-    if edit_id is None or not store.employee_exists(db, edit_id):
+    if edit_id is None or not 0 < edit_id <= 10 ** 9 or not store.employee_exists(db, edit_id):
         edit_id = employees[0]["id"] if employees else None
     saved = store.metric_row(db, edit_id, form_year) if edit_id else None
     nums = {key: (saved[col] if saved else 0) for key, col in FIELDS.items()}
 
+    plan_dept = request.args.get("plan", type=int)
+    if plan_dept is None or not 0 < plan_dept <= 10 ** 9 or not store.department_exists(db, plan_dept):
+        plan_dept = f["dept_id"] or (f["depts"][0]["id"] if f["depts"] else None)
+    plan_saved = store.plan_row(db, plan_dept, form_year) if plan_dept else None
+    plan_nums = {key: (plan_saved[col] if plan_saved else 0) for key, col in FIELDS.items()}
+    plan_table = store.plans_for_year(db, form_year)
+    for r in plan_table:
+        r["edit"] = url_for("dashboard", year=f["year"], dept=f["dept_arg"], sort=f["sort"],
+                            dir="desc" if f["desc"] else "asc", plan=r["id"], _anchor="plan")
+
     return render_template(
-        "index.html", f=f, cards=cards, line=Markup(line), bars=Markup(bars), ring=Markup(ring),
+        "dashboard.html", f=f, cards=cards, line=Markup(line), bars=Markup(bars), ring=Markup(ring),
         plan_rows=plan_rows, columns=columns, rows=rows, employees=employees,
         form={"employee": edit_id, "year": form_year, "nums": nums},
+        plan_form={"dept": plan_dept, "year": form_year, "nums": plan_nums}, plan_table=plan_table,
         logo=find_logo(), subtitle=f"{period} · {dept_name}", line_note=f"Динамика за {years_word(len(f['years']))}",
         grants_total=fmt(round(sum(v for _, _, v in grants), 1)))
 
@@ -257,13 +273,13 @@ def icon_file(filename):
 
 
 def back(**params):
-    return redirect(url_for("index", _anchor="entry", **params))
+    return redirect(url_for("dashboard", _anchor="entry", **params))
 
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if g.user is not None:
-        return redirect(url_for("index"))
+        return redirect(url_for("dashboard"))
     if request.method == "GET":
         return render_template("login.html", login="", logo=find_logo())
     check_csrf()
@@ -279,7 +295,7 @@ def login():
         session.clear()
         session["uid"] = user["id"]
         flash("Вы вошли как администратор", "ok")
-        return redirect(url_for("index"))
+        return redirect(url_for("dashboard"))
     register_fail(ip)
     flash("Неверный логин или пароль", "err")
     return render_template("login.html", login=login_name, logo=find_logo()), 401
@@ -290,7 +306,7 @@ def logout():
     check_csrf()
     session.clear()
     flash("Вы вышли из системы", "ok")
-    return redirect(url_for("index"))
+    return redirect(url_for("dashboard"))
 
 
 @app.post("/metrics")
@@ -323,6 +339,37 @@ def post_metrics():
     store.save_metrics(db, emp_id, year, values)
     flash("Сохранено. Панель обновлена.", "ok")
     return back(year=year, edit=emp_id)
+
+
+@app.post("/targets")
+@admin_required
+def post_targets():
+    check_csrf()
+    db = get_db()
+    try:
+        dept_id = parse_number(request.form.get("dept"), 1, 10 ** 9)
+        if not store.department_exists(db, dept_id):
+            raise ValueError
+    except ValueError:
+        flash("Выберите подразделение", "err")
+        return redirect(url_for("dashboard", _anchor="plan"))
+    try:
+        year = parse_number(request.form.get("year"), 2000, 2100)
+    except ValueError:
+        flash("Год: целое число от 2000 до 2100", "err")
+        return redirect(url_for("dashboard", plan=dept_id, _anchor="plan"))
+    values = {}
+    for key in FIELDS:
+        money = key == "grants"
+        try:
+            values[key] = parse_number(request.form.get(key), 0, 10000 if money else 100000, not money)
+        except ValueError:
+            kind = "неотрицательное число" if money else "целое неотрицательное число"
+            flash(f"План, поле «{LABELS[key]}»: введите {kind}", "err")
+            return redirect(url_for("dashboard", year=year, plan=dept_id, _anchor="plan"))
+    store.save_plan(db, dept_id, year, values)
+    flash("План сохранён. Процент выполнения пересчитан.", "ok")
+    return redirect(url_for("dashboard", year=year, plan=dept_id, _anchor="plan"))
 
 
 @app.post("/employees")
@@ -360,7 +407,7 @@ def confirm_delete(emp_id):
     emp = employee_or_none(db, emp_id)
     if emp is None:
         flash("Сотрудник не найден", "err")
-        return redirect(url_for("index"))
+        return redirect(url_for("dashboard"))
     return render_template("confirm_delete.html", emp=emp, years=store.metric_years_count(db, emp_id),
                            logo=find_logo())
 
@@ -373,10 +420,10 @@ def delete_employee(emp_id):
     emp = employee_or_none(db, emp_id)
     if emp is None:
         flash("Сотрудник не найден", "err")
-        return redirect(url_for("index"))
+        return redirect(url_for("dashboard"))
     store.delete_employee(db, emp_id)
     flash(f"Сотрудник «{emp['name']}» удалён вместе с его показателями", "ok")
-    return redirect(url_for("index"))
+    return redirect(url_for("dashboard"))
 
 
 def csv_number(value):
