@@ -100,8 +100,8 @@ python app.py
 Если команды `pip` и `python` не найдены, в Windows используйте `py`:
 
 ```
-py -m pip install -r requirements.txt
-py app.py
+py -m pip install -r dashboard\requirements.txt
+py dashboard\app.py
 ```
 
 После запуска откройте в браузере http://127.0.0.1:5000
