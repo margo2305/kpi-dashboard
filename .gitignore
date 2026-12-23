@@ -1,0 +1,4 @@
+dashboard/dashboard.db
+dashboard/kpi.db
+dashboard/secret.key
+__pycache__/
