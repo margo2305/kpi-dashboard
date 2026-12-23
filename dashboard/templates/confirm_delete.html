@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Удаление сотрудника — KPI научно-исследовательского отдела{% endblock %}
+{% block subtitle %}Удаление сотрудника{% endblock %}
+{% block user_menu %}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-8 col-lg-6">
+        <form class="card card-body" method="post" action="{{ url_for('editing.delete_employee', employee_id=employee.id) }}">
+            <h4>Удалить сотрудника «{{ employee.full_name }}»?</h4>
+            <p class="text-muted">Вместе с ним удалятся и его показатели{% if years %} (записей по годам: {{ years }}){% endif %}.
+                Итоги на панели пересчитаются. Отменить удаление нельзя.</p>
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-danger">Да, удалить</button>
+                <a class="btn btn-outline-secondary" href="{{ url_for('dashboard.show_dashboard') }}">Отмена</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

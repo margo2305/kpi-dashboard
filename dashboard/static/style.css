@@ -1,0 +1,57 @@
+:root {
+    --bs-primary: #0F4C81;
+    --bs-primary-rgb: 15, 76, 129;
+}
+
+body {
+    background-color: #f0f2f5;
+}
+
+.site-header {
+    background-color: #0F4C81;
+    padding: 10px 0;
+}
+
+.logo {
+    height: 44px;
+    margin-right: 12px;
+}
+
+.btn-primary {
+    --bs-btn-bg: #0F4C81;
+    --bs-btn-border-color: #0F4C81;
+    --bs-btn-hover-bg: #0b3a63;
+    --bs-btn-hover-border-color: #0b3a63;
+    --bs-btn-active-bg: #0b3a63;
+    --bs-btn-active-border-color: #0b3a63;
+}
+
+.card-value {
+    font-size: 1.9rem;
+    font-weight: 700;
+}
+
+.icon {
+    width: 16px;
+    height: 16px;
+    margin-right: 6px;
+    vertical-align: -3px;
+}
+
+.icon-white {
+    filter: invert(1);
+}
+
+.donut svg {
+    display: block;
+    width: 190px;
+    margin: 0 auto;
+}
+
+.dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 8px;
+}

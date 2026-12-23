@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}Вход — KPI научно-исследовательского отдела{% endblock %}
+{% block subtitle %}Вход для администратора{% endblock %}
+{% block user_menu %}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6 col-lg-4">
+        <form class="card card-body" method="post" action="{{ url_for('auth.login') }}">
+            <h4>Вход</h4>
+            <p class="text-muted small">Войти нужно, чтобы добавлять сотрудников и менять показатели. Просматривать панель можно без входа.</p>
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <div class="mb-3">
+                <label class="form-label">Логин</label>
+                <input type="text" class="form-control" name="login" value="{{ login_name }}" maxlength="100" autofocus required>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Пароль</label>
+                <input type="password" class="form-control" name="password" maxlength="200" required>
+            </div>
+            <button type="submit" class="btn btn-primary">Войти</button>
+            <a class="small mt-3" href="{{ url_for('dashboard.show_dashboard') }}">Вернуться к панели</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,292 @@
+{% extends "base.html" %}
+
+{% block subtitle %}{{ subtitle }}{% endblock %}
+
+{% block content %}
+<form class="card card-body mb-4" method="get" action="{{ url_for('dashboard.show_dashboard') }}">
+    <input type="hidden" name="sort" value="{{ f.sort }}">
+    <input type="hidden" name="dir" value="{{ f.dir_param }}">
+    <div class="row g-3 align-items-end">
+        <div class="col-sm-4 col-lg-3">
+            <label class="form-label">Год</label>
+            <select class="form-select" name="year">
+                <option value="all" {{ 'selected' if f.year == 'all' }}>Все годы</option>
+                {% for year in f.years %}
+                <option value="{{ year }}" {{ 'selected' if f.year == year }}>{{ year }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-sm-5 col-lg-4">
+            <label class="form-label">Подразделение</label>
+            <select class="form-select" name="dept">
+                <option value="all" {{ 'selected' if f.department_id is none }}>Все подразделения</option>
+                {% for department in f.departments %}
+                <option value="{{ department.id }}" {{ 'selected' if f.department_id == department.id }}>{{ department.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary">Показать</button>
+        </div>
+    </div>
+</form>
+
+<div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-3 mb-4">
+    {% for card in cards %}
+    <div class="col">
+        <div class="card h-100">
+            <div class="card-body">
+                <div class="text-muted small">{{ card.title }}</div>
+                <div class="card-value">{{ card.fact|fmt }}</div>
+                <div class="small fw-semibold {{ card.delta_class }}">{{ card.delta }}</div>
+                <div class="d-flex justify-content-between small text-muted mt-3">
+                    <span>{% if card.percent is none %}План не задан{% else %}План {{ card.plan|fmt }}{% endif %}</span>
+                    {% if card.percent is not none %}<b style="color: {{ card.color }}">{{ card.percent }}%</b>{% endif %}
+                </div>
+                <div class="progress my-1" style="height: 6px">
+                    <div class="progress-bar" style="width: {{ card.width }}%; background-color: {{ card.color }}"></div>
+                </div>
+                <div class="small fw-bold" style="color: {{ card.color }}">{{ card.status }}</div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-8">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5>Публикации по годам</h5>
+                <p class="text-muted small">{{ line_note }}</p>
+                {{ line_svg|safe }}
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5>Гранты по подразделениям</h5>
+                <p class="text-muted small">Всего {{ grants_total|fmt }} млн ₽</p>
+                {{ ring_html|safe }}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="mb-4">Цитирования по подразделениям</h5>
+                {{ bars_html|safe }}
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5>Выполнение плана, %</h5>
+                <p class="text-muted small mb-4">≥100% — выполнено · 80–99% — есть риск · &lt;80% — не выполнено</p>
+                {% for row in plan_rows %}
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between small mb-1">
+                        <span>{{ row.title }}</span>
+                        <b style="color: {{ row.color }}">{% if row.percent is none %}—{% else %}{{ row.percent }}%{% endif %}</b>
+                    </div>
+                    <div class="progress" style="height: 8px">
+                        <div class="progress-bar" style="width: {{ row.width }}%; background-color: {{ row.color }}"></div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-4" id="employees">
+    <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+            <div>
+                <h5 class="mb-0">Сотрудники</h5>
+                <small class="text-muted">Нажмите на заголовок столбца, чтобы отсортировать. В отчёт попадают выбранные год и подразделение.</small>
+            </div>
+            <a class="btn btn-outline-secondary" href="{{ url_for('reports.export_csv', year=f.year, dept=f.dept_param, sort=f.sort, dir=f.dir_param) }}">
+                <img class="icon" src="{{ url_for('static', filename='icon/download.png') }}" alt="">Скачать отчёт (CSV)
+            </a>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        {% for column in columns %}
+                        <th class="{{ '' if column.is_text else 'text-end' }}">
+                            <a class="text-decoration-none {{ 'text-dark' if f.sort == column.key else 'text-muted' }}" href="{{ column.url }}">{{ column.title }} {{ column.arrow }}</a>
+                        </th>
+                        {% endfor %}
+                        {% if user %}<th></th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr>
+                        <td class="fw-bold">{{ row.full_name }}</td>
+                        <td class="text-muted">{{ row.department }}</td>
+                        <td class="text-end">{{ row.publications|fmt }}</td>
+                        <td class="text-end">{{ row.citations|fmt }}</td>
+                        <td class="text-end">{{ row.grants|fmt }}</td>
+                        <td class="text-end">{{ row.defenses|fmt }}</td>
+                        <td class="text-end">{{ row.patents|fmt }}</td>
+                        {% if user %}
+                        <td class="text-end text-nowrap">
+                            <a class="small text-muted text-decoration-none me-3" href="{{ row.edit_url }}">
+                                <img class="icon" src="{{ url_for('static', filename='icon/pencil.png') }}" alt="">Изменить
+                            </a>
+                            <a class="small text-danger text-decoration-none" href="{{ url_for('editing.delete_employee', employee_id=row.id) }}">Удалить</a>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div id="entry">
+{% if not user %}
+<div class="card">
+    <div class="card-body">
+        <h5>Ввод и редактирование данных</h5>
+        <p class="text-muted">Добавлять сотрудников и менять показатели может только администратор.</p>
+        <a class="btn btn-primary" href="{{ url_for('auth.login') }}">Войти</a>
+    </div>
+</div>
+{% else %}
+<div class="row g-3 mb-3">
+    <div class="col-lg-8">
+        <form class="card card-body h-100" method="post" action="{{ url_for('editing.save_metrics') }}">
+            <h5>Показатели сотрудника за год</h5>
+            <p class="text-muted small">Если за этот год данные уже есть, они будут обновлены. Кнопка «Изменить» в таблице подставляет текущие значения.</p>
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <div class="row g-3 mb-3">
+                <div class="col-sm-8">
+                    <label class="form-label">Сотрудник</label>
+                    <select class="form-select" name="employee">
+                        {% for employee in employees %}
+                        <option value="{{ employee.id }}" {{ 'selected' if employee.id == metric_form.employee_id }}>{{ employee.full_name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-sm-4">
+                    <label class="form-label">Год</label>
+                    <input type="number" class="form-control" name="year" value="{{ metric_form.year }}" min="2000" max="2100" required>
+                </div>
+            </div>
+            <div class="row row-cols-2 row-cols-md-5 g-3 mb-3">
+                {% for name, title in kpi_names.items() %}
+                <div class="col">
+                    <label class="form-label small">{{ title }}</label>
+                    <input type="number" class="form-control" name="{{ name }}" value="{{ metric_form.numbers[name] }}" min="0" step="{{ '0.1' if name == 'grants' else '1' }}" required>
+                </div>
+                {% endfor %}
+            </div>
+            <div>
+                <button type="submit" class="btn btn-primary">
+                    <img class="icon icon-white" src="{{ url_for('static', filename='icon/save.png') }}" alt="">Сохранить
+                </button>
+            </div>
+        </form>
+    </div>
+    <div class="col-lg-4">
+        <form class="card card-body h-100" method="post" action="{{ url_for('editing.add_employee') }}">
+            <h5>Новый сотрудник</h5>
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <div class="mb-3">
+                <label class="form-label">ФИО</label>
+                <input type="text" class="form-control" name="full_name" placeholder="Фамилия И. О." minlength="2" maxlength="100" required>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Подразделение</label>
+                <select class="form-select" name="department">
+                    {% for department in f.departments %}
+                    <option value="{{ department.id }}">{{ department.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <button type="submit" class="btn btn-primary">
+                    <img class="icon icon-white" src="{{ url_for('static', filename='icon/plus.png') }}" alt="">Добавить
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card" id="plan">
+    <div class="card-body">
+        <h5>План подразделения за год</h5>
+        <p class="text-muted small">По этому плану считается процент выполнения на карточках. Если план за этот год уже есть, он будет обновлён. Кнопка «Изменить» в таблице ниже подставляет текущий план.</p>
+        <form method="post" action="{{ url_for('editing.save_plans') }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <div class="row g-3 mb-3">
+                <div class="col-sm-8">
+                    <label class="form-label">Подразделение</label>
+                    <select class="form-select" name="department">
+                        {% for department in f.departments %}
+                        <option value="{{ department.id }}" {{ 'selected' if department.id == plan_form.department_id }}>{{ department.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-sm-4">
+                    <label class="form-label">Год</label>
+                    <input type="number" class="form-control" name="year" value="{{ plan_form.year }}" min="2000" max="2100" required>
+                </div>
+            </div>
+            <div class="row row-cols-2 row-cols-md-5 g-3 mb-3">
+                {% for name, title in kpi_names.items() %}
+                <div class="col">
+                    <label class="form-label small">{{ title }}</label>
+                    <input type="number" class="form-control" name="{{ name }}" value="{{ plan_form.numbers[name] }}" min="0" step="{{ '0.1' if name == 'grants' else '1' }}" required>
+                </div>
+                {% endfor %}
+            </div>
+            <button type="submit" class="btn btn-primary">
+                <img class="icon icon-white" src="{{ url_for('static', filename='icon/save.png') }}" alt="">Сохранить план
+            </button>
+        </form>
+
+        <h6 class="mt-4">План на {{ plan_form.year }} год</h6>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Подразделение</th>
+                        {% for title in kpi_names.values() %}<th class="text-end">{{ title }}</th>{% endfor %}
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in plan_table %}
+                    <tr>
+                        <td class="fw-bold">{{ row.name }}</td>
+                        {% if row.has_plan %}
+                        {% for name in kpi_names %}<td class="text-end">{{ row[name]|fmt }}</td>{% endfor %}
+                        {% else %}
+                        <td class="text-end text-muted" colspan="5">план не задан</td>
+                        {% endif %}
+                        <td class="text-end">
+                            <a class="small text-muted text-decoration-none" href="{{ row.edit_url }}">
+                                <img class="icon" src="{{ url_for('static', filename='icon/pencil.png') }}" alt="">Изменить
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+</div>
+{% endblock %}
